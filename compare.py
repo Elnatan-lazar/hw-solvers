@@ -3,6 +3,13 @@ Performance comparison between scipy.optimize.root and numpy.linalg.solve
 for solving linear systems Ax = b.
 """
 
+import os
+# Pin BLAS to a single thread (must be set before importing numpy).
+# Multi-threaded BLAS adds thread-scheduling noise that distorts the timings
+# of small and medium systems; one thread gives a fair, stable comparison.
+for _var in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
+    os.environ.setdefault(_var, "1")
+
 import time
 import numpy as np
 from scipy.optimize import root
@@ -43,7 +50,9 @@ def solve_with_root(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     def f(x):
         return a @ x - b
 
-    result = root(f, x0=np.zeros_like(b))
+    # The Jacobian of f(x) = a @ x - b is the constant matrix a.
+    # Supplying it saves scipy from estimating it by finite differences.
+    result = root(f, x0=np.zeros_like(b, dtype=float), jac=lambda x: a)
     return result.x
 
 
@@ -122,7 +131,8 @@ def plot_comparison(sizes: list[int],
     ax.plot(sizes, times_root,  label="scipy.optimize.root", color="steelblue", linewidth=1.8)
     ax.plot(sizes, times_numpy, label="numpy.linalg.solve",  color="tomato",    linewidth=1.8)
     ax.set_xlabel("Matrix size N")
-    ax.set_ylabel("Average runtime (s)")
+    ax.set_ylabel("Average runtime (s, log scale)")
+    ax.set_yscale("log")
     ax.set_title("Linear solver performance: scipy.optimize.root vs numpy.linalg.solve")
     ax.legend()
     ax.grid(True, linestyle="--", alpha=0.5)
@@ -142,7 +152,7 @@ if __name__ == "__main__":
 
     print("\n-- Benchmarking (this may take a minute) --")
     # Use a non-uniform spacing: dense at small N, sparser at large N
-    sizes = list(range(1, 20)) + list(range(20, 101, 5)) + list(range(100, 1001, 50))
+    sizes = list(range(1, 20)) + list(range(20, 100, 5)) + list(range(100, 1001, 50))
     times_root, times_numpy = benchmark(sizes)
 
     plot_comparison(sizes, times_root, times_numpy)
